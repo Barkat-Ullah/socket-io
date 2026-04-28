@@ -1,0 +1,156 @@
+// prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────
+//  Users
+// ─────────────────────────────────────────────
+model User {
+  id            String   @id @default(uuid())
+  email         String   @unique
+  username      String   @unique
+  passwordHash  String
+  displayName   String?
+  avatarUrl     String?
+  isOnline      Boolean  @default(false)
+  lastSeenAt    DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  sentMessages         Message[]           @relation("SentMessages")
+  conversationMembers  ConversationMember[]
+  refreshTokens        RefreshToken[]
+  initiatedCalls       CallSession[]       @relation("CallInitiator")
+  receivedCalls        CallSession[]       @relation("CallReceiver")
+
+  @@map("users")
+}
+
+// ─────────────────────────────────────────────
+//  Conversations
+// ─────────────────────────────────────────────
+model Conversation {
+  id        String           @id @default(uuid())
+  type      ConversationType @default(DIRECT)
+  name      String?          // Used for group chats
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  // Relations
+  members  ConversationMember[]
+  messages Message[]
+
+  @@map("conversations")
+}
+
+model ConversationMember {
+  id             String    @id @default(uuid())
+  conversationId String
+  userId         String
+  joinedAt       DateTime  @default(now())
+  lastReadAt     DateTime?
+
+  // Relations
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@map("conversation_members")
+}
+
+// ─────────────────────────────────────────────
+//  Messages
+// ─────────────────────────────────────────────
+model Message {
+  id             String      @id @default(uuid())
+  conversationId String
+  senderId       String
+  content        String
+  type           MessageType @default(TEXT)
+  isEdited       Boolean     @default(false)
+  isDeleted      Boolean     @default(false)
+  metadata       Json?       // e.g. { fileName, fileSize } for file messages
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  // Relations
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation("SentMessages", fields: [senderId], references: [id])
+
+  @@index([conversationId, createdAt])
+  @@map("messages")
+}
+
+// ─────────────────────────────────────────────
+//  Auth
+// ─────────────────────────────────────────────
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+// ─────────────────────────────────────────────
+//  Call Sessions (WebRTC signaling)
+// ─────────────────────────────────────────────
+model CallSession {
+  id          String      @id @default(uuid())
+  initiatorId String
+  receiverId  String
+  type        CallType    @default(AUDIO)
+  status      CallStatus  @default(PENDING)
+  startedAt   DateTime?
+  endedAt     DateTime?
+  duration    Int?        // seconds
+  createdAt   DateTime    @default(now())
+
+  initiator User @relation("CallInitiator", fields: [initiatorId], references: [id])
+  receiver  User @relation("CallReceiver",  fields: [receiverId],  references: [id])
+
+  @@index([initiatorId])
+  @@index([receiverId])
+  @@map("call_sessions")
+}
+
+// ─────────────────────────────────────────────
+//  Enums
+// ─────────────────────────────────────────────
+enum ConversationType {
+  DIRECT
+  GROUP
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  FILE
+  SYSTEM
+}
+
+enum CallType {
+  AUDIO
+  VIDEO
+}
+
+enum CallStatus {
+  PENDING
+  ACTIVE
+  ENDED
+  DECLINED
+  MISSED
+}
